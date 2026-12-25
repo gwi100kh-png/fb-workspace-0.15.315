@@ -1,9 +1,9 @@
 {
   "name": "fb-workspace",
   "productName": "FB Workspace",
-  "version": "0.15.314",
+  "version": "0.15.315",
   "releaseDate": "2026-12-25",
-  "releaseNote": "Страница m.facebook.com/login сразу заполняется: логин, пароль и кнопка Войти.",
+  "releaseNote": "Если Войти ничего не сделал или вылезло «Невозможно выполнить вход», страница обновляется и форма заполняется заново.",
   "description": "Local isolated browser profiles for macOS",
   "author": "FB Workspace",
   "private": true,

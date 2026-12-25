@@ -11,8 +11,9 @@ export const mobileLoginProbeScript = `(() => {
   const label = e => (e.innerText || e.getAttribute('aria-label') || e.value || '').trim().replace(/\\s+/g, ' ');
   const find = re => buttons.find(e => re.test(label(e)));
 
-  // Unable to log in (restartable)
-  if (/unable to log in/i.test(text) && /unexpected error occurred|try logging in again/i.test(text)) {
+  // Unable to log in. Must be checked before the /login address shortcut,
+  // because the Russian error sits on top of that same address.
+  if ((/unable to log in/i.test(text) && /unexpected error occurred|try logging in again/i.test(text)) || /невозможно выполнить вход/i.test(text) || /попробуйте войти ещ[её] раз/i.test(text)) {
     return { kind: 'unable-to-login' };
   }
   // Captcha / human challenge

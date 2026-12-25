@@ -91,7 +91,8 @@ test('a later login form is filled and submitted again',async()=>{
  const r=await run(['login','unable-to-login','login','done']);
  assert.equal(r.calls.filter(x=>x==='fill').length,2);
  assert.equal(r.calls.filter(x=>x==='click:login').length,2);
- assert.ok(!r.calls.includes('reload'));
+ assert.ok(r.calls.includes('reload'));
+ assert.ok(r.log.some(x=>/Обновляем страницу/.test(x.message)));
 });
 
 test('after captcha help the login form is filled and submitted again',async()=>{

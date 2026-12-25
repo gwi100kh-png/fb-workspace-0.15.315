@@ -1742,7 +1742,7 @@ async function fbLoginMobileStart(accountData?:string){
  const job:FbLoginJob={profileId,tabId,running:true,phase:'starting',message:'Мобильный вход Facebook…',generation:++fbLoginGeneration,mobile:true};
  fbLoginJob=job;emit();
  void (async()=>{
-  let manualLoginPrompt='',loginAttempts=0,loginLastAttemptAt=0,loginSticky=false,codeSubmittedAt=0;
+  let manualLoginPrompt='',loginAttempts=0,loginLastAttemptAt=0,loginSticky=false,codeSubmittedAt=0,reloads=0;
   const started=Date.now();
   try{
    while(fbLoginJob===job&&job.running&&job.generation===fbLoginGeneration){
@@ -1763,19 +1763,33 @@ async function fbLoginMobileStart(accountData?:string){
     try{if(kind==='waiting'&&/\/login\/?$/i.test(new URL(currentURL).pathname))kind='login';}catch{}
     if(kind!=='login'&&kind!=='waiting'){loginAttempts=0;loginSticky=false;}
     if(kind==='unable-to-login'){
-     manualLoginPrompt='Facebook сообщает об ошибке входа. Проверь страницу. Когда снова появится форма, логин и пароль заполнятся сами.';
-     fbLoginSet(job,'assist',manualLoginPrompt);
-     await new Promise(r=>setTimeout(r,1500));
-     continue;
-    }
-    if(kind==='login'){
-     if(loginAttempts>=3){
-      manualLoginPrompt='Форма входа остаётся после трёх попыток. Проверь данные и нажми синюю Log in — сценарий продолжится.';
+     if(reloads>=5){
+      manualLoginPrompt='Ошибка входа повторяется. Обнови страницу и нажми Войти — сценарий продолжится.';
       fbLoginSet(job,'assist',manualLoginPrompt);
       await new Promise(r=>setTimeout(r,1500));
       continue;
      }
-     if(loginSticky&&Date.now()-loginLastAttemptAt<8000){await new Promise(r=>setTimeout(r,800));continue;}
+     reloads++;loginAttempts=0;loginSticky=false;manualLoginPrompt='';
+     fbLoginSet(job,'waiting','Невозможно войти. Обновляем страницу и заполняем заново.');
+     await wc.reload().catch(()=>{});
+     await new Promise(r=>setTimeout(r,1500));
+     continue;
+    }
+    if(kind==='login'){
+     if(loginSticky){
+      if(Date.now()-loginLastAttemptAt<4000){await new Promise(r=>setTimeout(r,800));continue;}
+      if(reloads>=5){
+       manualLoginPrompt='Форма входа остаётся после нескольких обновлений. Проверь данные и нажми синюю Войти — сценарий продолжится.';
+       fbLoginSet(job,'assist',manualLoginPrompt);
+       await new Promise(r=>setTimeout(r,1500));
+       continue;
+      }
+      reloads++;loginAttempts=0;loginSticky=false;manualLoginPrompt='';
+      fbLoginSet(job,'waiting','Вход не сдвинулся. Обновляем страницу и заполняем заново.');
+      await wc.reload().catch(()=>{});
+      await new Promise(r=>setTimeout(r,1500));
+      continue;
+     }
      let filled=false;
      let buttonPoint: {x:number;y:number}|null=null;
      if(typeof fbLoginFillByDebugger==='function'){
