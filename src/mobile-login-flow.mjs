@@ -27,9 +27,11 @@ export const mobileLoginProbeScript = `(() => {
   if (/meta took steps to protect your account|suspicious activity on your facebook account|защитить ваш аккаунт/i.test(text) && find(/back to facebook|вернуться на facebook|назад в facebook/i)) {
     return { kind: 'back-to-facebook' };
   }
-  // Login form. English uses placeholder "Mobile number or email" and
-  // "Log in". Russian uses "Мобильный телефон или эл. адрес" and "Войти",
-  // often without name=email, so any visible field next to the password counts.
+  // The Russian page shows «Войти» and «Забыли пароль?». Those words are
+  // enough: the field boxes are often not normal inputs the page can list.
+  if (/\/login/i.test(location.pathname) && /войти|log in/i.test(text) && /парол|password/i.test(text)) {
+    return { kind: 'login' };
+  }
   const hint = e => ((e.placeholder || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.name || '') + ' ' + (e.id || '')).toLowerCase();
   const inputs = [...document.querySelectorAll('input,[role="textbox"]')].filter(e => visible(e) && e.type !== 'hidden' && e.type !== 'checkbox' && e.type !== 'radio');
   const password = inputs.find(e => e.type === 'password' || /pass|парол/.test(hint(e)));
@@ -99,6 +101,42 @@ export function mobileLoginClickScript(target) {
       pass.dispatchEvent(new KeyboardEvent('keyup', {key:'Enter', code:'Enter', keyCode:13, which:13, bubbles:true}));
     }
     return true;
+  })()`;
+}
+
+export function mobileLoginBoxesScript() {
+  return `(() => {
+    function tight(re) {
+      let best = null;
+      const roots = [document];
+      for (const frame of document.querySelectorAll('iframe')) {
+        try { if (frame.contentDocument) roots.push(frame.contentDocument); } catch (e) {}
+      }
+      const seen = new Set();
+      function visit(root) {
+        if (!root || !root.querySelectorAll || seen.has(root)) return;
+        seen.add(root);
+        for (const el of root.querySelectorAll('*')) {
+          const raw = el.innerText || el.placeholder || el.getAttribute('aria-label') || el.value || '';
+          const t = String(raw).trim().replace(/\\s+/g, ' ');
+          if (re.test(t)) {
+            const r = el.getBoundingClientRect();
+            const area = r.width * r.height;
+            if (r.width >= 40 && r.height >= 16 && area < 200000 && (!best || area < best.area)) {
+              best = {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), area};
+            }
+          }
+          if (el.shadowRoot) visit(el.shadowRoot);
+        }
+      }
+      for (const root of roots) visit(root);
+      return best ? {x: best.x, y: best.y} : null;
+    }
+    return {
+      email: tight(/мобильный телефон или эл\\.?\\s*адрес|mobile number or email|электронная почта или телефон/i),
+      password: tight(/^(?:пароль|password)$/i),
+      button: tight(/^(?:войти|log in|login)$/i)
+    };
   })()`;
 }
 

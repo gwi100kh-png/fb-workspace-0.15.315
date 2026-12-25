@@ -1,9 +1,9 @@
 {
   "name": "fb-workspace",
   "productName": "FB Workspace",
-  "version": "0.15.312",
+  "version": "0.15.313",
   "releaseDate": "2026-12-25",
-  "releaseNote": "Мобильный вход заполняет русскую форму: поля телефона и пароля и синюю кнопку Войти.",
+  "releaseNote": "Русская форма Войти узнаётся по тексту страницы, логин и пароль печатаются в поля.",
   "description": "Local isolated browser profiles for macOS",
   "author": "FB Workspace",
   "private": true,

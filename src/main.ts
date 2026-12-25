@@ -64,7 +64,7 @@ import {TWOFA_URL,twofaProbeScript,twofaAccountScript,twofaSecretScript,twofaInp
 import {decodeSecret} from './totp.mjs';
 import {parseFacebookData} from './facebook-data.mjs';
 import {facebookLoginProbeScript,facebookLoginClickScript,facebookLoginChooseAppScript,facebookLoginAppSelectedScript,facebookLoginAppPointScript,facebookLoginAppRowPointScript,facebookLoginContinuePointScript,facebookLoginAppDiagnosticScript,facebookLoginModalContinueClickScript,facebookLoginCodeScript} from './facebook-login-flow.mjs';
-import {mobileLoginProbeScript,mobileLoginClickScript,mobileLoginFillScript,mobileLoginPointScript} from './mobile-login-flow.mjs';
+import {mobileLoginProbeScript,mobileLoginClickScript,mobileLoginFillScript,mobileLoginPointScript,mobileLoginBoxesScript} from './mobile-login-flow.mjs';
 import {parseLinkList,addressURL,webURL,validConfig,profileFields,MAX_PROFILES} from './policy.mjs';
 import {parseProxy,parseProxyLine,proxyOptions,proxyAuthMatches} from './proxy.mjs';
 import type {Profile,State,ProxySettings,ProxyCheck,Fingerprint} from './types';
@@ -1619,6 +1619,18 @@ async function fbLoginPressEnter(wc:WebContents){
  }catch{return false;}
  finally{if(attachedHere){try{if(wc.debugger.isAttached())wc.debugger.detach();}catch{}}}
 }
+async function fbLoginTypeAt(wc:WebContents,point:{x:number;y:number}|null|undefined,text:string){
+ const clicked=await fbLoginPointerClick(wc,point);
+ if(!clicked)return false;
+ await new Promise(r=>setTimeout(r,180));
+ let attachedHere=false;
+ try{
+  if(!wc.debugger.isAttached()){wc.debugger.attach('1.3');attachedHere=true;}
+  await wc.debugger.sendCommand('Input.insertText',{text:String(text)});
+  return true;
+ }catch{return false;}
+ finally{if(attachedHere){try{if(wc.debugger.isAttached())wc.debugger.detach();}catch{}}}
+}
 type FbLoginJob={profileId:string;tabId:string;running:boolean;phase:string;message:string;generation:number;queuePaused?:boolean;manualRequestId?:string;mobile?:boolean};
 let fbLoginJob:FbLoginJob|null=null;
 let fbLoginGeneration=0;
@@ -1708,7 +1720,18 @@ async function fbLoginMobileStart(accountData?:string){
       continue;
      }
      if(loginSticky&&Date.now()-loginLastAttemptAt<8000){await new Promise(r=>setTimeout(r,800));continue;}
-     const filled=Boolean(await wc.executeJavaScript(mobileLoginFillScript(login,password)).catch(()=>false));
+     let filled=false;
+     let buttonPoint: {x:number;y:number}|null=null;
+     if(typeof mobileLoginBoxesScript==='function'){
+      const boxes=await wc.executeJavaScript(mobileLoginBoxesScript()).catch(()=>null);
+      if(boxes?.email&&boxes?.password){
+       const typedLogin=await fbLoginTypeAt(wc,boxes.email,login);
+       const typedPassword=await fbLoginTypeAt(wc,boxes.password,password);
+       filled=typedLogin&&typedPassword;
+       if(boxes.button)buttonPoint=boxes.button;
+      }
+     }
+     if(!filled)filled=Boolean(await wc.executeJavaScript(mobileLoginFillScript(login,password)).catch(()=>false));
      if(fbLoginJob!==job||!job.running||job.generation!==fbLoginGeneration)break;
      if(!filled){
       loginAttempts++;loginLastAttemptAt=Date.now();loginSticky=true;
@@ -1720,7 +1743,7 @@ async function fbLoginMobileStart(accountData?:string){
      await new Promise(r=>setTimeout(r,400));
      if(fbLoginJob!==job||!job.running||job.generation!==fbLoginGeneration||wc.isLoading())continue;
      const clickedDom=Boolean(await wc.executeJavaScript(mobileLoginClickScript('login')).catch(()=>false));
-     const point=await wc.executeJavaScript(mobileLoginPointScript()).catch(()=>null);
+     const point=buttonPoint||await wc.executeJavaScript(mobileLoginPointScript()).catch(()=>null);
      const clickedMouse=await fbLoginPointerClick(wc,point);
      if(clickedMouse)await fbLoginPressEnter(wc);
      const clicked=clickedMouse||clickedDom;
