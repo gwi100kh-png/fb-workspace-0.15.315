@@ -1631,6 +1631,59 @@ async function fbLoginTypeAt(wc:WebContents,point:{x:number;y:number}|null|undef
  }catch{return false;}
  finally{if(attachedHere){try{if(wc.debugger.isAttached())wc.debugger.detach();}catch{}}}
 }
+async function fbLoginFillByDebugger(wc:WebContents,login:string,password:string){
+ let attachedHere=false;
+ const send=(method:string,params?:object)=>wc.debugger.sendCommand(method,params);
+ const pointOf=async(queries:string[],exact:RegExp)=>{
+  for(const query of queries){
+   const found=await send('DOM.performSearch',{query});
+   const count=Math.min(found.resultCount||0,12);
+   if(!count){if(found.searchId)await send('DOM.discardSearchResults',{searchId:found.searchId}).catch(()=>{});continue;}
+   const {nodeIds}=await send('DOM.getSearchResults',{searchId:found.searchId,fromIndex:0,toIndex:count});
+   await send('DOM.discardSearchResults',{searchId:found.searchId}).catch(()=>{});
+   const hits=[];
+   for(const nodeId of nodeIds||[]){
+    try{
+     const described=await send('DOM.describeNode',{nodeId});
+     const resolved=await send('DOM.resolveNode',{nodeId});
+     const read=await send('Runtime.callFunctionOn',{objectId:resolved.object.objectId,functionDeclaration:'function(){return String(this.innerText||this.textContent||this.nodeValue||this.placeholder||this.getAttribute?.("aria-label")||this.value||this.id||this.name||"").trim().replace(/\\s+/g," ").slice(0,120);}',returnByValue:true});
+     const label=String(read.result?.value||'');
+     if(exact&&!exact.test(label)&&described.node?.nodeName!=='INPUT')continue;
+     const {model}=await send('DOM.getBoxModel',{nodeId});
+     const q=model.content;
+     const width=Math.abs(q[2]-q[0]),height=Math.abs(q[5]-q[1]);
+     if(width<40||height<16)continue;
+     hits.push({x:(q[0]+q[2]+q[4]+q[6])/4,y:(q[1]+q[3]+q[5]+q[7])/4,area:width*height});
+    }catch{/* node has no box */}
+   }
+   hits.sort((a,b)=>a.area-b.area);
+   if(hits[0])return hits[0];
+  }
+  return null;
+ };
+ try{
+  if(!wc.debugger.isAttached()){wc.debugger.attach('1.3');attachedHere=true;}
+  await send('DOM.enable');
+  await send('DOM.getDocument',{depth:0,pierce:true});
+  const layout=await send('Page.getLayoutMetrics').catch(()=>null);
+  const scrollX=layout?.visualViewport?.pageX||0,scrollY=layout?.visualViewport?.pageY||0;
+  const email=await pointOf(['Мобильный телефон или эл. адрес','Mobile number or email','m_login_email'],/мобильный телефон|mobile number or email|m_login_email/i);
+  const pass=await pointOf(['Пароль','Password'],/^(?:пароль|password)$/i);
+  const button=await pointOf(['Войти','Log in'],/^(?:войти|log in|login)$/i);
+  if(!email||!pass)return {ok:false,button:null};
+  const typeAt=async(point:{x:number;y:number},text:string)=>{
+   const x=point.x-scrollX,y=point.y-scrollY;
+   await send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
+   await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
+   await new Promise(r=>setTimeout(r,200));
+   await send('Input.insertText',{text});
+  };
+  await typeAt(email,login);
+  await typeAt(pass,password);
+  return {ok:true,button:button?{x:button.x-scrollX,y:button.y-scrollY}:null};
+ }catch{return {ok:false,button:null};}
+ finally{if(attachedHere){try{if(wc.debugger.isAttached())wc.debugger.detach();}catch{}}}
+}
 type FbLoginJob={profileId:string;tabId:string;running:boolean;phase:string;message:string;generation:number;queuePaused?:boolean;manualRequestId?:string;mobile?:boolean};
 let fbLoginJob:FbLoginJob|null=null;
 let fbLoginGeneration=0;
@@ -1704,7 +1757,10 @@ async function fbLoginMobileStart(accountData?:string){
     }
     try{const host=new URL(currentURL).hostname.toLowerCase();if(host!=='facebook.com'&&!host.endsWith('.facebook.com')){fbLoginSet(job,'manual','Открыт не Facebook.');break;}}catch{await new Promise(r=>setTimeout(r,600));continue;}
     const state=await wc.executeJavaScript(mobileLoginProbeScript).catch(()=>({kind:'waiting'}));
-    const kind=String(state?.kind||'waiting');
+    let kind=String(state?.kind||'waiting');
+    // Facebook now draws the Russian form without normal fields, so the page
+    // text can be invisible to the script. The address itself is the signal.
+    try{if(kind==='waiting'&&/\/login\/?$/i.test(new URL(currentURL).pathname))kind='login';}catch{}
     if(kind!=='login'&&kind!=='waiting'){loginAttempts=0;loginSticky=false;}
     if(kind==='unable-to-login'){
      manualLoginPrompt='Facebook сообщает об ошибке входа. Проверь страницу. Когда снова появится форма, логин и пароль заполнятся сами.';
@@ -1722,7 +1778,12 @@ async function fbLoginMobileStart(accountData?:string){
      if(loginSticky&&Date.now()-loginLastAttemptAt<8000){await new Promise(r=>setTimeout(r,800));continue;}
      let filled=false;
      let buttonPoint: {x:number;y:number}|null=null;
-     if(typeof mobileLoginBoxesScript==='function'){
+     if(typeof fbLoginFillByDebugger==='function'){
+      const typed=await fbLoginFillByDebugger(wc,login,password).catch(()=>null);
+      filled=!!typed?.ok;
+      if(typed?.button)buttonPoint=typed.button;
+     }
+     if(!filled&&typeof mobileLoginBoxesScript==='function'){
       const boxes=await wc.executeJavaScript(mobileLoginBoxesScript()).catch(()=>null);
       if(boxes?.email&&boxes?.password){
        const typedLogin=await fbLoginTypeAt(wc,boxes.email,login);

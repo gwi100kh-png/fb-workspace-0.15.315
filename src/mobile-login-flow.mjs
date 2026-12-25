@@ -27,8 +27,14 @@ export const mobileLoginProbeScript = `(() => {
   if (/meta took steps to protect your account|suspicious activity on your facebook account|защитить ваш аккаунт/i.test(text) && find(/back to facebook|вернуться на facebook|назад в facebook/i)) {
     return { kind: 'back-to-facebook' };
   }
-  // The Russian page shows «Войти» and «Забыли пароль?». Those words are
-  // enough: the field boxes are often not normal inputs the page can list.
+  if (/go to your authentication app/i.test(text) || /enter the 6-digit code/i.test(text) || /код из приложения/i.test(text)) {
+    return { kind: 'code' };
+  }
+  // Any exact login address is the form, even when Facebook draws the
+  // words inside its own block and the script cannot read them.
+  if (/\/login\/?$/i.test(location.pathname) || /\/login\.php$/i.test(location.pathname)) {
+    return { kind: 'login' };
+  }
   if (/\/login/i.test(location.pathname) && /войти|log in/i.test(text) && /парол|password/i.test(text)) {
     return { kind: 'login' };
   }
@@ -43,12 +49,6 @@ export const mobileLoginProbeScript = `(() => {
   });
   if (email && password && loginButton) {
     return { kind: 'login' };
-  }
-  // 2FA code page
-  if (/go to your authentication app/i.test(text) || /enter the 6-digit code/i.test(text)) {
-    const codeInput = [...document.querySelectorAll('input')].find(e => visible(e) && !e.disabled && (e.type === 'text' || e.inputMode === 'numeric' || /code/i.test(e.placeholder || e.getAttribute('aria-label') || '')));
-    if (codeInput && find(/^continue$/i)) return { kind: 'code' };
-    return { kind: 'waiting', reason: '2fa-loading' };
   }
   // Logged-in home. The mobile feed often has no role=navigation, so the
   // home address without a Log in button is enough after Back to Facebook.

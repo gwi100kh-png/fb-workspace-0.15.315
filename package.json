@@ -1,9 +1,9 @@
 {
   "name": "fb-workspace",
   "productName": "FB Workspace",
-  "version": "0.15.313",
+  "version": "0.15.314",
   "releaseDate": "2026-12-25",
-  "releaseNote": "Русская форма Войти узнаётся по тексту страницы, логин и пароль печатаются в поля.",
+  "releaseNote": "Страница m.facebook.com/login сразу заполняется: логин, пароль и кнопка Войти.",
   "description": "Local isolated browser profiles for macOS",
   "author": "FB Workspace",
   "private": true,
